@@ -24,6 +24,34 @@ jobs:
       - name: Récupération du code
         uses: actions/checkout@v4
 
+      - name: Génération du Dockerfile durci
+        run: |
+          cat > Dockerfile <<'EOF'
+          FROM python:3.12-slim AS builder
+          ENV PIP_NO_CACHE_DIR=1 PIP_DISABLE_PIP_VERSION_CHECK=1
+          WORKDIR /build
+          RUN apt-get update \
+           && apt-get upgrade -y \
+           && apt-get install -y --no-install-recommends gcc libpq-dev \
+           && rm -rf /var/lib/apt/lists/*
+          COPY requirements.txt .
+          RUN pip install --prefix=/install -r requirements.txt
+
+          FROM python:3.12-slim
+          ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+          RUN apt-get update \
+           && apt-get upgrade -y \
+           && apt-get install -y --no-install-recommends libpq5 \
+           && rm -rf /var/lib/apt/lists/* \
+           && useradd --system --uid 10001 --no-create-home appuser
+          WORKDIR /app
+          COPY --from=builder /install /usr/local
+          COPY --chown=appuser:appuser . /app
+          USER appuser
+          EXPOSE 4000
+          CMD ["python", "main.py"]
+          EOF
+
       - name: Construction de l'image
         run: docker build -t imgsecure:ci .
 
